@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>z-reworked</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    --bg: #0c0d0e;
+    --ink: #f2f2f0;
+    --ink-soft: rgba(242, 242, 240, 0.62);
+    --line: rgba(242, 242, 240, 0.14);
+    --font: "Bahnschrift", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+    --fade: 1800ms;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--font);
+    text-transform: lowercase;
+  }
+
+  /* slideshow */
+  .slides { position: fixed; inset: 0; }
+
+  .slide {
+    position: absolute;
+    inset: 0;
+    background-size: cover;
+    background-position: center;
+    opacity: 0;
+    transform: scale(1.04);
+    transition: opacity var(--fade) ease;
+    will-change: opacity, transform;
+  }
+  .slide.on, .slide.out { animation: drift 16s linear forwards; }
+  .slide.on { opacity: 1; }
+
+  @keyframes drift {
+    from { transform: scale(1.04); }
+    to   { transform: scale(1.11); }
+  }
+
+  /* darkening so text always reads */
+  .shade {
+    position: fixed;
+    inset: 0;
+    background:
+      linear-gradient(to top, rgba(8, 9, 10, 0.88) 0%, rgba(8, 9, 10, 0.55) 26%, rgba(8, 9, 10, 0) 55%),
+      rgba(8, 9, 10, 0.28);
+    pointer-events: none;
+  }
+
+  /* layout */
+  .stage {
+    position: fixed;
+    inset: 0;
+    padding: 0 clamp(28px, 4.2vw, 80px) clamp(30px, 5vh, 56px);
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    margin-bottom: clamp(18px, 3vh, 30px);
+  }
+  .brand img {
+    height: clamp(30px, 4.4vh, 44px);
+    width: auto;
+    display: block;
+  }
+  .brand span {
+    font-size: clamp(20px, 2.6vh, 26px);
+    font-weight: 600;
+    letter-spacing: 0.04em;
+  }
+
+  .fact {
+    min-height: 4.3em;
+    max-width: 44ch;
+    font-size: clamp(18px, 2.5vh, 25px);
+    line-height: 1.42;
+    font-weight: 300;
+    color: var(--ink);
+    transition: opacity 700ms ease, transform 700ms ease, filter 700ms ease;
+  }
+  .fact.hide {
+    opacity: 0;
+    transform: translateY(6px);
+    filter: blur(3px);
+  }
+
+  .foot {
+    margin-top: clamp(22px, 4vh, 38px);
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 24px;
+    font-size: clamp(13px, 1.7vh, 16px);
+    color: var(--ink-soft);
+  }
+  .foot .status { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .foot .pct { font-variant-numeric: tabular-nums; min-width: 3ch; text-align: right; }
+
+  /* progress */
+  .bar {
+    position: fixed;
+    left: 0; right: 0; bottom: 0;
+    height: 3px;
+    background: var(--line);
+  }
+  .bar i {
+    display: block;
+    height: 100%;
+    width: 0%;
+    background: var(--ink);
+    transition: width 500ms ease;
+  }
+  .bar.idle i {
+    width: 22%;
+    animation: sweep 2.6s ease-in-out infinite;
+  }
+  @keyframes sweep {
+    0%   { transform: translateX(-100%); }
+    100% { transform: translateX(460%); }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .slide.on, .slide.out { animation: none; transform: scale(1.04); }
+    .fact { transition: opacity 300ms ease; }
+    .fact.hide { transform: none; filter: none; }
+    .bar.idle i { animation: none; width: 40%; }
+  }
+</style>
+</head>
+<body>
+
+<div class="slides" id="slides"></div>
+<div class="shade"></div>
+
+<main class="stage">
+  <div class="brand">
+    <img src="img/logo.png" alt="z-reworked">
+    <span>z-reworked</span>
+  </div>
+
+  <p class="fact" id="fact"></p>
+
+  <div class="foot">
+    <span class="status" id="status">подключение</span>
+    <span class="pct" id="pct"></span>
+  </div>
+</main>
+
+<div class="bar idle" id="bar"><i id="barfill"></i></div>
+
+<script>
+  // настройки
+  var IMAGES = ["img/1.jpg", "img/2.jpg", "img/3.jpg", "img/4.jpg", "img/5.jpg", "img/6.jpg"];
+  var SLIDE_MS = 8000;
+
+  // без заглавных, без длинных тире, без точки в конце
+  var FACTS = [
+    "патрон 9x19 quakemaker наносит 48 урона, а обычный парабеллум только 25",
+    "бронебойные патроны 5.56 бьют слабее обычных, зато пробивают больше чем вдвое лучше",
+    "дробовой патрон 12/70 это восемь дробинок по 16 урона, а пуля бьет одним попаданием на 115",
+    "тип патронов меняется командой hg_change_ammotype, но только когда магазин пуст",
+    "для дробовиков есть пять видов патронов: дробь, травматический, пуля, rip и холостой",
+    "патрон 20/70 flechette выпускает за один выстрел восемь стрелок",
+    "патрон .45 hydro shock наносит 52 урона, а обычный .45 только 30",
+    "если потерять руку, перезарядить оружие уже не получится",
+    "кровь неподходящей группы переливается медленнее и вызывает шок, а кровь o- подходит всем",
+    "если температура тела падает ниже 28 градусов или поднимается выше 42, сердце останавливается",
+    "клин под дверь вбивается ногой, а потом его можно подобрать обратно на e",
+    "детектор движения умеет стрелять краской, которая срывает маскировку шпиона"
+  ];
+
+  // перемешиваем, чтобы порядок каждый раз был новый
+  function shuffle(a) {
+    a = a.slice();
+    for (var i = a.length - 1; i > 0; i--) {
+      var j = Math.floor(Math.random() * (i + 1));
+      var t = a[i]; a[i] = a[j]; a[j] = t;
+    }
+    return a;
+  }
+
+  var order = shuffle(IMAGES);
+  var facts = shuffle(FACTS);
+
+  // слайды
+  var holder = document.getElementById("slides");
+  var slides = order.map(function (src) {
+    var d = document.createElement("div");
+    d.className = "slide";
+    d.style.backgroundImage = "url('" + src + "')";
+    holder.appendChild(d);
+    var img = new Image(); img.src = src;
+    return d;
+  });
+
+  var si = 0, fi = 0;
+  var factEl = document.getElementById("fact");
+
+  function showSlide(n) {
+    var prev = slides[si];
+    prev.classList.remove("on");
+    prev.classList.add("out");
+    setTimeout(function () { prev.classList.remove("out"); }, 2000);
+    si = n;
+    slides[si].classList.remove("out");
+    void slides[si].offsetWidth;
+    slides[si].classList.add("on");
+  }
+
+  function showFact(n) {
+    factEl.classList.add("hide");
+    setTimeout(function () {
+      factEl.textContent = facts[n];
+      factEl.classList.remove("hide");
+    }, 700);
+  }
+
+  slides[0].classList.add("on");
+  factEl.textContent = facts[0];
+
+  setInterval(function () {
+    showSlide((si + 1) % slides.length);
+    fi = (fi + 1) % facts.length;
+    showFact(fi);
+  }, SLIDE_MS);
+
+  // загрузка garry's mod
+  var statusEl = document.getElementById("status");
+  var pctEl = document.getElementById("pct");
+  var bar = document.getElementById("bar");
+  var fill = document.getElementById("barfill");
+  var total = 0;
+
+  function clean(s) {
+    return String(s || "").toLowerCase().replace(/[\s.…]+$/, "");
+  }
+
+  function setPct(p) {
+    p = Math.max(0, Math.min(100, p));
+    bar.classList.remove("idle");
+    fill.style.width = p + "%";
+    pctEl.textContent = Math.round(p);
+  }
+
+  window.GameDetails = function () {};
+
+  window.SetFilesTotal = function (t) {
+    total = Number(t) || 0;
+  };
+
+  window.SetFilesNeeded = function (needed) {
+    if (!total) return;
+    setPct(((total - Number(needed)) / total) * 100);
+  };
+
+  window.SetStatusChanged = function (status) {
+    statusEl.textContent = clean(status);
+  };
+</script>
+</body>
+</html>
